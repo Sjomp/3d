@@ -137,13 +137,29 @@
     for(let i=-8;i<=8;i+=2){ const f=new THREE.Mesh(new THREE.BoxGeometry(.12,.7,.12),mats.wood); f.position.set(i,.35,-12); f.castShadow=true; scene.add(f); }
 
     let yaw=0,pitch=-.12,keys={},shopOpen=false,started=false,vy=0,onGround=false,activeSlot=0;
+    window.addEventListener('blur',()=>{keys={};});
     const play=document.getElementById('play');
     play.onclick=()=>{document.getElementById('start').style.display='none'; started=true; canvas.requestPointerLock?.();};
     document.addEventListener('pointerlockchange',()=>{started=document.pointerLockElement===canvas || document.getElementById('start').style.display==='none';});
     canvas.addEventListener('click',()=>{if(started&&!shopOpen)canvas.requestPointerLock?.(); mine();});
     document.addEventListener('mousemove',e=>{if(document.pointerLockElement===canvas){yaw-=e.movementX*.0022; pitch-=e.movementY*.0022; pitch=Math.max(-1.25,Math.min(.8,pitch));}});
-    document.addEventListener('keydown',e=>{keys[e.code]=true;if(/^Digit[1-4]$/.test(e.code))selectSlot(+e.code.slice(-1)-1);if(e.code==='KeyE')interact();if(e.code==='Space')e.preventDefault();});
-    document.addEventListener('keyup',e=>{keys[e.code]=false;});
+    document.addEventListener('keydown',e=>{
+      if(['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowLeft','ArrowDown','ArrowRight','Space'].includes(e.code)) e.preventDefault();
+      keys[e.code]=true;
+      if(e.code==='ArrowUp')keys.KeyW=true;
+      if(e.code==='ArrowLeft')keys.KeyA=true;
+      if(e.code==='ArrowDown')keys.KeyS=true;
+      if(e.code==='ArrowRight')keys.KeyD=true;
+      if(/^Digit[1-4]$/.test(e.code))selectSlot(+e.code.slice(-1)-1);
+      if(e.code==='KeyE')interact();
+    });
+    document.addEventListener('keyup',e=>{
+      keys[e.code]=false;
+      if(e.code==='ArrowUp')keys.KeyW=false;
+      if(e.code==='ArrowLeft')keys.KeyA=false;
+      if(e.code==='ArrowDown')keys.KeyS=false;
+      if(e.code==='ArrowRight')keys.KeyD=false;
+    });
 
     function selectSlot(n){activeSlot=n;document.querySelectorAll('.slot').forEach((s,i)=>s.classList.toggle('active',i===n));}
     function toast(t){const el=document.getElementById('toast');el.textContent=t;el.classList.add('show');clearTimeout(toast.t);toast.t=setTimeout(()=>el.classList.remove('show'),1800);}
@@ -173,7 +189,7 @@
     const clock=new THREE.Clock();
     function animate(){requestAnimationFrame(animate);const dt=Math.min(clock.getDelta(),.05);
       camera.rotation.order='YXZ';camera.rotation.y=yaw;camera.rotation.x=pitch;
-      if(started&&!shopOpen){const forward=new THREE.Vector3(-Math.sin(yaw),0,-Math.cos(yaw));const right=new THREE.Vector3(Math.cos(yaw),0,-Math.sin(yaw));const move=new THREE.Vector3();if(keys.KeyW)move.add(forward);if(keys.KeyS)move.sub(forward);if(keys.KeyD)move.add(right);if(keys.KeyA)move.sub(right);if(move.lengthSq())move.normalize().multiplyScalar(dt*4.3);camera.position.add(move);
+        if(started&&!shopOpen){const forward=new THREE.Vector3(-Math.sin(yaw),0,-Math.cos(yaw));const right=new THREE.Vector3(Math.cos(yaw),0,-Math.sin(yaw));const move=new THREE.Vector3();if(keys.KeyW||keys.ArrowUp)move.add(forward);if(keys.KeyS||keys.ArrowDown)move.sub(forward);if(keys.KeyD||keys.ArrowRight)move.add(right);if(keys.KeyA||keys.ArrowLeft)move.sub(right);if(move.lengthSq())move.normalize().multiplyScalar(dt*4.3);camera.position.add(move);
         camera.position.x=Math.max(-12.5,Math.min(12.5,camera.position.x));camera.position.z=Math.max(-12.5,Math.min(12.5,camera.position.z));
         if(keys.Space&&onGround){vy=5.5;onGround=false;} vy-=12*dt;camera.position.y+=vy*dt;if(camera.position.y<=2.1){camera.position.y=2.1;vy=0;onGround=true;}
       }
