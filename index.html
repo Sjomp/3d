@@ -40,6 +40,22 @@
     #play { font-size:20px; padding:12px 25px; }
     #toast { position:absolute; left:50%; top:90px; transform:translate(-50%,-20px); background:#17202a; border:3px solid #111; padding:10px 14px; border-radius:5px; font-weight:bold; opacity:0; transition:.25s; }
     #toast.show { opacity:1; transform:translate(-50%,0); }
+    #mobileControls { display:none; position:absolute; inset:0; pointer-events:none; }
+    .touchStick { position:absolute; left:22px; bottom:28px; width:132px; height:132px; border-radius:50%; background:rgba(35,42,52,.48); border:3px solid rgba(255,255,255,.35); pointer-events:auto; touch-action:none; }
+    .touchStickKnob { position:absolute; left:43px; top:43px; width:46px; height:46px; border-radius:50%; background:rgba(255,255,255,.72); border:3px solid #4b5661; box-shadow:0 3px 8px rgba(0,0,0,.25); }
+    #mobileActions { position:absolute; right:20px; bottom:24px; display:flex; gap:10px; align-items:flex-end; pointer-events:auto; }
+    .touchButton { width:66px; height:66px; border-radius:50%; border:3px solid #20242a; background:rgba(35,42,52,.82); color:white; text-shadow:1px 1px #111; font-size:20px; box-shadow:0 4px 0 rgba(0,0,0,.3); }
+    .touchButton.small { width:58px; height:58px; margin-bottom:8px; }
+    @media (pointer: coarse), (max-width: 900px) {
+      #mobileControls { display:block; }
+      #bottom { bottom:145px; transform:translateX(-50%) scale(.78); }
+      #minimap { width:105px; height:105px; }
+      #title { top:10px; font-size:18px; }
+      #stats { font-size:13px; gap:9px; }
+      #topbar { left:10px; right:10px; top:10px; }
+      #shop { right:10px; bottom:100px; }
+      #prompt { bottom:220px; }
+    }
   </style>
 </head>
 <body>
@@ -53,6 +69,14 @@
     <div id="crosshair"></div>
     <div id="prompt"></div>
     <div id="toast"></div>
+    <div id="mobileControls">
+      <div id="touchStick" class="touchStick"><div id="touchKnob" class="touchStickKnob"></div></div>
+      <div id="mobileActions">
+        <button class="touchButton small" id="touchMine">⛏</button>
+        <button class="touchButton" id="touchAction">E</button>
+        <button class="touchButton small" id="touchJump">↑</button>
+      </div>
+    </div>
     <div id="bottom">
       <div class="slot active" data-slot="0"><span class="key">1</span><span>⛏️</span></div>
       <div class="slot" data-slot="1"><span class="key">2</span><span>🌾</span><span class="count" id="wood">0</span></div>
@@ -136,11 +160,29 @@
     // simple farm decor
     for(let i=-8;i<=8;i+=2){ const f=new THREE.Mesh(new THREE.BoxGeometry(.12,.7,.12),mats.wood); f.position.set(i,.35,-12); f.castShadow=true; scene.add(f); }
 
-    let yaw=0,pitch=-.12,keys={},shopOpen=false,started=false,vy=0,onGround=false,activeSlot=0;
+    let yaw=0,pitch=-.12,keys={},touchMove={x:0,y:0},shopOpen=false,started=false,vy=0,onGround=false,activeSlot=0;
     window.addEventListener('blur',()=>{keys={};});
     const play=document.getElementById('play');
     play.onclick=()=>{document.getElementById('start').style.display='none'; started=true; canvas.requestPointerLock?.();};
     document.addEventListener('pointerlockchange',()=>{started=document.pointerLockElement===canvas || document.getElementById('start').style.display==='none';});
+
+    const stick=document.getElementById('touchStick'), knob=document.getElementById('touchKnob');
+    let stickId=null;
+    function updateStick(e){
+      if(stickId!==e.pointerId)return;
+      const r=stick.getBoundingClientRect(); let dx=e.clientX-(r.left+r.width/2),dy=e.clientY-(r.top+r.height/2); const max=r.width*.34, len=Math.hypot(dx,dy); if(len>max){dx=dx/len*max;dy=dy/len*max;} knob.style.transform=`translate(${dx}px,${dy}px)`; touchMove.x=dx/max; touchMove.y=-dy/max;
+    }
+    stick.addEventListener('pointerdown',e=>{stickId=e.pointerId;stick.setPointerCapture(e.pointerId);updateStick(e);});
+    stick.addEventListener('pointermove',updateStick);
+    function resetStick(e){if(stickId!==e.pointerId)return;stickId=null;knob.style.transform='';touchMove={x:0,y:0};}
+    stick.addEventListener('pointerup',resetStick);stick.addEventListener('pointercancel',resetStick);
+    document.getElementById('touchJump').addEventListener('pointerdown',e=>{e.preventDefault();if(onGround){vy=5.5;onGround=false;}});
+    document.getElementById('touchAction').addEventListener('pointerdown',e=>{e.preventDefault();interact();});
+    document.getElementById('touchMine').addEventListener('pointerdown',e=>{e.preventDefault();mine();});
+
+    let lookId=null,lastLookX=0,lastLookY=0;
+    canvas.addEventListener('touchstart',e=>{if(e.touches.length){lookId=e.touches[0].identifier;lastLookX=e.touches[0].clientX;lastLookY=e.touches[0].clientY;}},{passive:true});
+    canvas.addEventListener('touchmove',e=>{for(const t of e.touches){if(t.identifier===lookId){const dx=t.clientX-lastLookX,dy=t.clientY-lastLookY;yaw-=dx*.004;pitch-=dy*.004;pitch=Math.max(-1.25,Math.min(.8,pitch));lastLookX=t.clientX;lastLookY=t.clientY;break;}}},{passive:true});
     canvas.addEventListener('click',()=>{if(started&&!shopOpen)canvas.requestPointerLock?.(); mine();});
     document.addEventListener('mousemove',e=>{if(document.pointerLockElement===canvas){yaw-=e.movementX*.0022; pitch-=e.movementY*.0022; pitch=Math.max(-1.25,Math.min(.8,pitch));}});
     document.addEventListener('keydown',e=>{
@@ -189,7 +231,7 @@
     const clock=new THREE.Clock();
     function animate(){requestAnimationFrame(animate);const dt=Math.min(clock.getDelta(),.05);
       camera.rotation.order='YXZ';camera.rotation.y=yaw;camera.rotation.x=pitch;
-        if(started&&!shopOpen){const forward=new THREE.Vector3(-Math.sin(yaw),0,-Math.cos(yaw));const right=new THREE.Vector3(Math.cos(yaw),0,-Math.sin(yaw));const move=new THREE.Vector3();if(keys.KeyW||keys.ArrowUp)move.add(forward);if(keys.KeyS||keys.ArrowDown)move.sub(forward);if(keys.KeyD||keys.ArrowRight)move.add(right);if(keys.KeyA||keys.ArrowLeft)move.sub(right);if(move.lengthSq())move.normalize().multiplyScalar(dt*4.3);camera.position.add(move);
+        if(started&&!shopOpen){const forward=new THREE.Vector3(-Math.sin(yaw),0,-Math.cos(yaw));const right=new THREE.Vector3(Math.cos(yaw),0,-Math.sin(yaw));const move=new THREE.Vector3();if(keys.KeyW||keys.ArrowUp)move.add(forward);if(keys.KeyS||keys.ArrowDown)move.sub(forward);if(keys.KeyD||keys.ArrowRight)move.add(right);if(keys.KeyA||keys.ArrowLeft)move.sub(right);if(touchMove.y>0.05)move.add(forward.clone().multiplyScalar(touchMove.y));if(touchMove.y<-0.05)move.add(forward.clone().multiplyScalar(touchMove.y));if(touchMove.x>0.05)move.add(right.clone().multiplyScalar(touchMove.x));if(touchMove.x<-0.05)move.add(right.clone().multiplyScalar(touchMove.x));if(move.lengthSq())move.normalize().multiplyScalar(dt*4.3);camera.position.add(move);
         camera.position.x=Math.max(-12.5,Math.min(12.5,camera.position.x));camera.position.z=Math.max(-12.5,Math.min(12.5,camera.position.z));
         if(keys.Space&&onGround){vy=5.5;onGround=false;} vy-=12*dt;camera.position.y+=vy*dt;if(camera.position.y<=2.1){camera.position.y=2.1;vy=0;onGround=true;}
       }
