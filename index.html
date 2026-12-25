@@ -40,6 +40,7 @@
     #play { font-size:20px; padding:12px 25px; }
     #toast { position:absolute; left:50%; top:90px; transform:translate(-50%,-20px); background:#17202a; border:3px solid #111; padding:10px 14px; border-radius:5px; font-weight:bold; opacity:0; transition:.25s; }
     #toast.show { opacity:1; transform:translate(-50%,0); }
+    #selectedInfo { position:absolute; left:50%; bottom:82px; transform:translateX(-50%); min-width:170px; text-align:center; background:rgba(20,24,31,.82); border:2px solid #111; border-radius:4px; padding:7px 10px; font-weight:900; }
     #mobileControls { display:none; position:absolute; inset:0; pointer-events:none; }
     .touchStick { position:absolute; left:22px; bottom:28px; width:132px; height:132px; border-radius:50%; background:rgba(35,42,52,.48); border:3px solid rgba(255,255,255,.35); pointer-events:auto; touch-action:none; }
     .touchStickKnob { position:absolute; left:43px; top:43px; width:46px; height:46px; border-radius:50%; background:rgba(255,255,255,.72); border:3px solid #4b5661; box-shadow:0 3px 8px rgba(0,0,0,.25); }
@@ -73,10 +74,12 @@
       <div id="touchStick" class="touchStick"><div id="touchKnob" class="touchStickKnob"></div></div>
       <div id="mobileActions">
         <button class="touchButton small" id="touchMine">⛏</button>
+        <button class="touchButton" id="touchBuild">＋</button>
         <button class="touchButton" id="touchAction">E</button>
         <button class="touchButton small" id="touchJump">↑</button>
       </div>
     </div>
+    <div id="selectedInfo">Geselecteerd: Hout ×0</div>
     <div id="bottom">
       <div class="slot active" data-slot="0"><span class="key">1</span><span>⛏️</span></div>
       <div class="slot" data-slot="1"><span class="key">2</span><span>🌾</span><span class="count" id="wood">0</span></div>
@@ -109,9 +112,10 @@
     scene.add(new THREE.HemisphereLight(0xccecff,0x6c8a4d,2));
     const sun=new THREE.DirectionalLight(0xfff1c4,2.2); sun.position.set(-15,25,10); sun.castShadow=true; sun.shadow.mapSize.set(1024,1024); scene.add(sun);
 
-    const mats={grass:new THREE.MeshLambertMaterial({color:0x67ad45}),dirt:new THREE.MeshLambertMaterial({color:0x9b6538}),stone:new THREE.MeshLambertMaterial({color:0x9b9d9d}),wood:new THREE.MeshLambertMaterial({color:0x9b6937}),gem:new THREE.MeshLambertMaterial({color:0x46c8dc}),roof:new THREE.MeshLambertMaterial({color:0xb94a3d}),cream:new THREE.MeshLambertMaterial({color:0xe6d6a7}),road:new THREE.MeshLambertMaterial({color:0xc5b58e}),owned:new THREE.MeshLambertMaterial({color:0x77c064,transparent:true,opacity:.55}),locked:new THREE.MeshLambertMaterial({color:0x8f6f55,transparent:true,opacity:.38})};
+    const mats={
+      grass:new THREE.MeshStandardMaterial({color:0x67ad45,roughness:.85}),dirt:new THREE.MeshStandardMaterial({color:0x9b6538,roughness:.9}),stone:new THREE.MeshStandardMaterial({color:0x9b9d9d,roughness:.72}),wood:new THREE.MeshStandardMaterial({color:0x9b6937,roughness:.8}),gem:new THREE.MeshStandardMaterial({color:0x46c8dc,roughness:.28,metalness:.15}),roof:new THREE.MeshStandardMaterial({color:0xb94a3d,roughness:.75}),cream:new THREE.MeshStandardMaterial({color:0xe6d6a7,roughness:.8}),road:new THREE.MeshStandardMaterial({color:0xc5b58e,roughness:.9}),owned:new THREE.MeshStandardMaterial({color:0x34c978,transparent:true,opacity:.46,depthWrite:false}),locked:new THREE.MeshStandardMaterial({color:0xa07d5e,transparent:true,opacity:.28,depthWrite:false}),border:new THREE.LineBasicMaterial({color:0xf8e45c,linewidth:3}),ownedBorder:new THREE.LineBasicMaterial({color:0x42ef78,linewidth:3})};
     const geo=new THREE.BoxGeometry(1,1,1); const geoGrass=new THREE.BoxGeometry(1,.18,1);
-    const blocks=[], plots=[]; let money=250, inventory={wood:0,stone:0,gem:0};
+    const blocks=[], placedBlocks=[], plots=[]; let money=250, inventory={wood:0,stone:0,gem:0};
 
     // flat island world
     for(let x=-13;x<=13;x++) for(let z=-13;z<=13;z++) {
@@ -133,7 +137,9 @@
         if((x+z+i)%7===0) addResource(cx+x,-.02,cz+z,'gem');
         else if((x*3-z+i)%9===0) addResource(cx+x,-.02,cz+z,'stone');
       }
-      plots.push({x:cx,z:cz,owned:false,mark,price:80+i*20});
+      const edges=new THREE.EdgesGeometry(new THREE.BoxGeometry(4.7,.08,4.7));
+      const border=new THREE.LineSegments(edges,mats.border); border.position.set(cx,.02,cz); scene.add(border);
+      plots.push({x:cx,z:cz,owned:false,mark,border,price:80+i*20});
     });
 
     function addResource(x,y,z,type){
@@ -179,11 +185,14 @@
     document.getElementById('touchJump').addEventListener('pointerdown',e=>{e.preventDefault();if(onGround){vy=5.5;onGround=false;}});
     document.getElementById('touchAction').addEventListener('pointerdown',e=>{e.preventDefault();interact();});
     document.getElementById('touchMine').addEventListener('pointerdown',e=>{e.preventDefault();mine();});
+    document.getElementById('touchBuild').addEventListener('pointerdown',e=>{e.preventDefault();placeBlock();});
+    document.querySelectorAll('.slot').forEach(slot=>slot.addEventListener('click',()=>selectSlot(+slot.dataset.slot)));
 
     let lookId=null,lastLookX=0,lastLookY=0;
     canvas.addEventListener('touchstart',e=>{if(e.touches.length){lookId=e.touches[0].identifier;lastLookX=e.touches[0].clientX;lastLookY=e.touches[0].clientY;}},{passive:true});
     canvas.addEventListener('touchmove',e=>{for(const t of e.touches){if(t.identifier===lookId){const dx=t.clientX-lastLookX,dy=t.clientY-lastLookY;yaw-=dx*.004;pitch-=dy*.004;pitch=Math.max(-1.25,Math.min(.8,pitch));lastLookX=t.clientX;lastLookY=t.clientY;break;}}},{passive:true});
-    canvas.addEventListener('click',()=>{if(started&&!shopOpen)canvas.requestPointerLock?.(); mine();});
+    canvas.addEventListener('mousedown',e=>{if(started&&!shopOpen){canvas.requestPointerLock?.(); if(e.button===0)mine(); else if(e.button===2)placeBlock();}});
+    canvas.addEventListener('contextmenu',e=>e.preventDefault());
     document.addEventListener('mousemove',e=>{if(document.pointerLockElement===canvas){yaw-=e.movementX*.0022; pitch-=e.movementY*.0022; pitch=Math.max(-1.25,Math.min(.8,pitch));}});
     document.addEventListener('keydown',e=>{
       if(['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowLeft','ArrowDown','ArrowRight','Space'].includes(e.code)) e.preventDefault();
@@ -203,16 +212,34 @@
       if(e.code==='ArrowRight')keys.KeyD=false;
     });
 
-    function selectSlot(n){activeSlot=n;document.querySelectorAll('.slot').forEach((s,i)=>s.classList.toggle('active',i===n));}
+    function selectSlot(n){activeSlot=n;document.querySelectorAll('.slot').forEach((s,i)=>s.classList.toggle('active',i===n));updateSelectedInfo();}
+    function updateSelectedInfo(){const names=['⛏️ Hakinstrument','🌾 Hout','🪨 Steen','💎 Edelsteen'];const counts=[null,inventory.wood,inventory.stone,inventory.gem];document.getElementById('selectedInfo').textContent=activeSlot===0?names[0]:`${names[activeSlot]} ×${counts[activeSlot]}`;}
     function toast(t){const el=document.getElementById('toast');el.textContent=t;el.classList.add('show');clearTimeout(toast.t);toast.t=setTimeout(()=>el.classList.remove('show'),1800);}
     function toggleShop(v){shopOpen=v;document.getElementById('shop').classList.toggle('open',v);}
     window.toggleShop=toggleShop;
     window.sell=type=>{if(inventory[type]>0){inventory[type]-=1;const val={wood:8,stone:15,gem:40}[type];money+=val;updateUI();toast(`Verkocht voor €${val}`);}else toast('Je hebt dit item niet');};
 
+    function placeBlock(){
+      if(!started||shopOpen)return;
+      if(activeSlot===0){toast('Selecteer hout, steen of edelsteen om te bouwen');return;}
+      const type=['','wood','stone','gem'][activeSlot];
+      if(inventory[type]<=0){toast(`Geen ${type} in je voorraad`);return;}
+      const pos=camera.position.clone();
+      const plot=plots.find(p=>p.owned&&Math.abs(pos.x-p.x)<=2.2&&Math.abs(pos.z-p.z)<=2.2);
+      if(!plot){toast('Bouwen kan alleen op gekocht land');return;}
+      const ray=new THREE.Raycaster();ray.setFromCamera(new THREE.Vector2(0,0),camera);
+      const dir=new THREE.Vector3();camera.getWorldDirection(dir);const x=Math.round(pos.x+dir.x*2.2),z=Math.round(pos.z+dir.z*2.2),y=.5;
+      if(Math.abs(x-plot.x)>2||Math.abs(z-plot.z)>2){toast('Blok valt buiten je perceel');return;}
+      const block=new THREE.Mesh(geo,mats[type]);block.position.set(x,y,z);block.castShadow=true;block.receiveShadow=true;block.userData.placed=true;scene.add(block);placedBlocks.push(block);inventory[type]--;updateUI();updateSelectedInfo();toast('Blok geplaatst');
+    }
+
     function mine(){
       if(!started||shopOpen)return;
-      const ray=new THREE.Raycaster(); ray.setFromCamera(new THREE.Vector2(0,0),camera); const hits=ray.intersectObjects(blocks,false);
-      if(hits.length&&hits[0].distance<5){const m=hits[0].object;if(m.userData.resource&&!m.userData.collected){m.userData.collected=true; inventory[m.userData.resource]++; scene.remove(m);updateUI();toast(m.userData.resource==='gem'?'Edelsteen gevonden!':m.userData.resource==='stone'?'Steen gevonden!':'Hout gevonden!');}}
+      const ray=new THREE.Raycaster(); ray.setFromCamera(new THREE.Vector2(0,0),camera);
+      const placedHits=ray.intersectObjects(placedBlocks,false);
+      if(placedHits.length&&placedHits[0].distance<5){const m=placedHits[0].object;const type=Object.entries(mats).find(([key,mat])=>mat===m.material)?.[0];if(type&&['wood','stone','gem'].includes(type)){inventory[type]++;placedBlocks.splice(placedBlocks.indexOf(m),1);scene.remove(m);updateUI();updateSelectedInfo();toast('Blok teruggenomen');}return;}
+      const hits=ray.intersectObjects(blocks,false);
+      if(hits.length&&hits[0].distance<5){const m=hits[0].object;if(m.userData.resource&&!m.userData.collected){m.userData.collected=true; inventory[m.userData.resource]++; scene.remove(m);updateUI();updateSelectedInfo();toast(m.userData.resource==='gem'?'Edelsteen gevonden!':m.userData.resource==='stone'?'Steen gevonden!':'Hout gevonden!');}}
     }
 
     function interact(){
@@ -220,7 +247,7 @@
       const pos=camera.position;
       if(pos.distanceTo(new THREE.Vector3(0,1,-10))<4.2){toggleShop(!shopOpen);return;}
       for(const p of plots){if(Math.abs(pos.x-p.x)<=2.5&&Math.abs(pos.z-p.z)<=2.5){
-        if(p.owned){toast('Dit land is van jou');return;} if(money>=p.price){money-=p.price;p.owned=true;p.mark.material=mats.owned;updateUI();toast(`Land gekocht voor €${p.price}`);}else toast(`Nog €${p.price-money} nodig`);return;}}
+        if(p.owned){toast('Dit land is van jou');return;} if(money>=p.price){money-=p.price;p.owned=true;p.mark.material=mats.owned;p.border.material=mats.ownedBorder;p.border.scale.set(1.04,1.04,1.04);updateUI();toast(`Land gekocht voor €${p.price}`);}else toast(`Nog €${p.price-money} nodig`);return;}}
       toast('Loop naar een perceel of de inkoper');
     }
 
